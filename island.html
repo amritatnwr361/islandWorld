@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Island World — 3D Scroll Experience</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+
+<!-- GSAP + ScrollTrigger -->
+<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3/dist/ScrollTrigger.min.js"></script>
+
+<!-- Three.js -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<!-- GLTFLoader for loading .glb 3D models -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/loaders/GLTFLoader.js"></script>
+
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #07050f;
+    --purple: #a259ff;
+    --pink: #ff4fa3;
+    --text: #e8e2f0;
+    --muted: #6b5f85;
+  }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif;
+    overflow-x: hidden;
+  }
+
+  /* ── CANVAS (Three.js renders here) ── */
+  #three-canvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  /* ── SCROLL CONTAINER ── */
+  /* This is tall so the user can scroll — the canvas stays fixed */
+  #scroll-container {
+    position: relative;
+    z-index: 10;
+    /* Each "section" is 100vh, we have 5 sections = 500vh total scroll */
+  }
+
+  /* ── NAVBAR ── */
+  nav {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 1.2rem 5vw;
+    backdrop-filter: blur(20px);
+    background: rgba(7,5,15,0.6);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .logo {
+    font-family: 'Syne', sans-serif; font-weight: 800;
+    background: linear-gradient(90deg, var(--purple), var(--pink));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    font-size: 1.1rem;
+  }
+  .nav-links { display: flex; gap: 2rem; list-style: none; }
+  .nav-links a {
+    color: var(--muted); font-size: 0.87rem;
+    text-decoration: none; transition: color 0.2s;
+  }
+  .nav-links a:hover { color: var(--text); }
+
+  /* ── SECTIONS ── */
+  section {
+    height: 100vh;
+    display: flex; align-items: center;
+    padding: 0 5vw;
+    position: relative;
+  }
+
+  /* Hero — text on left, island on right (handled by Three.js) */
+  #hero { justify-content: flex-start; }
+
+  .hero-content { max-width: 500px; }
+
+  .eyebrow {
+    font-size: 0.75rem; font-weight: 500; letter-spacing: 0.2em;
+    text-transform: uppercase; color: var(--pink);
+    margin-bottom: 1.2rem;
+    opacity: 0; /* animated in by GSAP */
+    transform: translateY(20px);
+  }
+  .hero-title {
+    font-family: 'Syne', sans-serif;
+    font-size: clamp(2.5rem, 5vw, 4.5rem);
+    font-weight: 800; line-height: 1.08;
+    background: linear-gradient(135deg, #fff 30%, var(--purple) 70%, var(--pink));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    margin-bottom: 1.2rem;
+    opacity: 0;
+    transform: translateY(30px);
+  }
+  .hero-sub {
+    color: var(--muted); font-size: 1rem; font-weight: 300;
+    line-height: 1.8; margin-bottom: 2rem;
+    opacity: 0; transform: translateY(20px);
+  }
+  .btn {
+    display: inline-block; padding: 0.85rem 2rem;
+    background: linear-gradient(135deg, var(--purple), var(--pink));
+    color: #fff; font-weight: 600; font-size: 0.92rem;
+    border-radius: 100px; text-decoration: none;
+    box-shadow: 0 0 30px rgba(162,89,255,0.4);
+    opacity: 0; transform: translateY(20px);
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  .btn:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 0 50px rgba(162,89,255,0.6);
+  }
+
+  /* Feature sections */
+  .feature-panel {
+    opacity: 0;
+    transform: translateX(-60px);
+  }
+  #section-2 .feature-panel { transform: translateX(60px); }
+
+  .feature-tag {
+    font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--purple); margin-bottom: 0.8rem; font-weight: 600;
+  }
+  .feature-title {
+    font-family: 'Syne', sans-serif; font-weight: 700;
+    font-size: clamp(1.8rem, 3.5vw, 2.8rem); line-height: 1.15;
+    margin-bottom: 1rem;
+  }
+  .feature-body {
+    color: var(--muted); font-size: 0.97rem; line-height: 1.8;
+    max-width: 420px; margin-bottom: 1.5rem;
+  }
+
+  /* Cards that pop in */
+  .card-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem;
+    margin-top: 1rem; max-width: 420px;
+  }
+  .mini-card {
+    background: rgba(255,255,255,0.04);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 12px; padding: 1rem;
+    opacity: 0; transform: translateY(20px);
+  }
+  .mini-card-icon { font-size: 1.4rem; margin-bottom: 0.4rem; }
+  .mini-card-title { font-size: 0.85rem; font-weight: 600; color: var(--text); }
+  .mini-card-body { font-size: 0.78rem; color: var(--muted); margin-top: 0.2rem; }
+
+  /* Scroll progress indicator */
+  .scroll-progress {
+    position: fixed; right: 2rem; top: 50%;
+    transform: translateY(-50%);
+    z-index: 200;
+    display: flex; flex-direction: column; gap: 0.6rem;
+  }
+  .progress-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted); transition: background 0.3s, transform 0.3s;
+    cursor: pointer;
+  }
+  .progress-dot.active { background: var(--purple); transform: scale(1.4); }
+
+  /* Ambient glow that follows scroll */
+  .ambient {
+    position: fixed; pointer-events: none; z-index: 1;
+    width: 600px; height: 600px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(162,89,255,0.12), transparent 70%);
+    filter: blur(60px);
+    top: 50%; right: -100px;
+    transform: translateY(-50%);
+    transition: opacity 0.5s;
+  }
+
+  /* Final CTA section */
+  #section-4 {
+    justify-content: center; text-align: center; flex-direction: column;
+  }
+  #section-4 .feature-title { font-size: clamp(2rem, 4vw, 3.5rem); }
+  #section-4 .feature-body { margin: 0 auto 2rem; }
+
+  /* Particle dots (CSS) */
+  .particle {
+    position: fixed; border-radius: 50%;
+    background: var(--purple); pointer-events: none;
+    z-index: 2; opacity: 0;
+    animation: twinkle var(--dur, 3s) ease-in-out infinite var(--delay, 0s);
+  }
+  @keyframes twinkle {
+    0%,100% { opacity: 0; transform: scale(0.5); }
+    50% { opacity: 0.6; transform: scale(1); }
+  }
+
+  @media (max-width: 640px) {
+    .nav-links { display: none; }
+    .scroll-progress { display: none; }
+    .card-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Three.js Canvas (fixed, behind everything) -->
+<canvas id="three-canvas"></canvas>
+
+<!-- Ambient glow -->
+<div class="ambient" id="ambient"></div>
+
+<!-- Nav -->
+<nav>
+  <div class="logo">IslandWorld.</div>
+  <ul class="nav-links">
+    <li><a href="#hero">Home</a></li>
+    <li><a href="#section-1">Explore</a></li>
+    <li><a href="#section-3">Contact</a></li>
+  </ul>
+</nav>
+
+<!-- Scroll progress dots -->
+<div class="scroll-progress" id="progress">
+  <div class="progress-dot active" data-section="0"></div>
+  <div class="progress-dot" data-section="1"></div>
+  <div class="progress-dot" data-section="2"></div>
+  <div class="progress-dot" data-section="3"></div>
+  <div class="progress-dot" data-section="4"></div>
+</div>
+
+<!-- SCROLL CONTAINER -->
+<div id="scroll-container">
+
+  <!-- SECTION 0: HERO -->
+  <section id="hero">
+    <div class="hero-content">
+      <p class="eyebrow" id="eyebrow">✦ A New World Awaits</p>
+      <h1 class="hero-title" id="hero-title">Float above<br/>the ordinary.</h1>
+      <p class="hero-sub" id="hero-sub">An immersive journey through a world suspended in sky. Scroll down to explore what lives beneath the clouds.</p>
+      <a href="#section-1" class="btn" id="hero-btn">Begin the Journey ↓</a>
+    </div>
+  </section>
+
+  <!-- SECTION 1: Feature 1 -->
+  <section id="section-1">
+    <div class="feature-panel" id="panel-1">
+      <div class="feature-tag">✦ Chapter One</div>
+      <h2 class="feature-title">The island<br/>comes alive.</h2>
+      <p class="feature-body">As you scroll, the island rotates to reveal hidden valleys, glowing forests, and ancient ruins tucked beneath the canopy.</p>
+      <div class="card-grid">
+        <div class="mini-card" id="card-1">
+          <div class="mini-card-icon">🌿</div>
+          <div class="mini-card-title">Living Forest</div>
+          <div class="mini-card-body">Trees that sway with the wind in real time.</div>
+        </div>
+        <div class="mini-card" id="card-2">
+          <div class="mini-card-icon">💧</div>
+          <div class="mini-card-title">Waterfall</div>
+          <div class="mini-card-body">A cascade that never ends, flowing into the clouds.</div>
+        </div>
+        <div class="mini-card" id="card-3">
+          <div class="mini-card-icon">🌙</div>
+          <div class="mini-card-title">Night Cycle</div>
+          <div class="mini-card-body">Watch the sky shift from dusk to full starlight.</div>
+        </div>
+        <div class="mini-card" id="card-4">
+          <div class="mini-card-icon">🏛️</div>
+          <div class="mini-card-title">Ruins</div>
+          <div class="mini-card-body">Ancient temples hidden in the misty highlands.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 2: Feature 2 -->
+  <section id="section-2" style="justify-content: flex-end;">
+    <div class="feature-panel" id="panel-2">
+      <div class="feature-tag">✦ Chapter Two</div>
+      <h2 class="feature-title">Sky is not<br/>the limit.</h2>
+      <p class="feature-body">The deeper you scroll, the higher you rise. Clouds part. Stars appear. The island is just the beginning of something much larger.</p>
+      <a href="#section-3" class="btn" style="display:inline-block; opacity:1; transform:none;">Keep Exploring →</a>
+    </div>
+  </section>
+
+  <!-- SECTION 3: Feature 3 -->
+  <section id="section-3">
+    <div class="feature-panel" id="panel-3">
+      <div class="feature-tag">✦ Chapter Three</div>
+      <h2 class="feature-title">Built from<br/>pure imagination.</h2>
+      <p class="feature-body">Every rock, every leaf, every shimmer of light — crafted by hand using Three.js, GSAP, and a little bit of obsession.</p>
+    </div>
+  </section>
+
+  <!-- SECTION 4: CTA -->
+  <section id="section-4">
+    <div class="feature-tag" style="opacity:1">✦ You made it</div>
+    <h2 class="feature-title" id="cta-title">Ready to build<br/>your own world?</h2>
+    <p class="feature-body" id="cta-sub">This is what's possible with Three.js + GSAP. The tools are free. The only limit is your imagination.</p>
+    <a href="#hero" class="btn" style="opacity:1;transform:none;" id="cta-btn">Start from the Top ↑</a>
+  </section>
+
+</div>
+
+<!-- Particles -->
+<script>
+  // Sprinkle CSS particle dots
+  for (let i = 0; i < 40; i++) {
+    const p = document.createElement('div');
+    p.classList.add('particle');
+    const size = Math.random() * 3 + 1;
+    p.style.cssText = `
+      width:${size}px; height:${size}px;
+      left:${Math.random()*100}vw;
+      top:${Math.random()*100}vh;
+      --dur:${2+Math.random()*4}s;
+      --delay:${Math.random()*4}s;
+    `;
+    document.body.appendChild(p);
+  }
+</script>
+
+<script>
+// ═══════════════════════════════════════════════
+//  THREE.JS SETUP — 3D floating island
+// ═══════════════════════════════════════════════
+
+const canvas = document.getElementById('three-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+
+const scene = new THREE.Scene();
+
+// Camera
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+camera.position.set(0, 1, 6);
+
+// ── LIGHTS ──
+const ambientLight = new THREE.AmbientLight(0x9955ff, 0.6);
+scene.add(ambientLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+dirLight.position.set(5, 8, 3);
+dirLight.castShadow = true;
+scene.add(dirLight);
+
+// Pink rim light
+const rimLight = new THREE.PointLight(0xff4fa3, 2, 10);
+rimLight.position.set(-3, 2, -2);
+scene.add(rimLight);
+
+// Purple point light
+const purpleLight = new THREE.PointLight(0xa259ff, 1.5, 8);
+purpleLight.position.set(3, -1, 2);
+scene.add(purpleLight);
+
+// ── BUILD THE ISLAND (procedural since no .glb file) ──
+const islandGroup = new THREE.Group();
+scene.add(islandGroup);
+
+// Island base (rounded cone shape)
+const baseGeo = new THREE.CylinderGeometry(1.8, 0.8, 1.2, 32, 1);
+const baseMat = new THREE.MeshStandardMaterial({
+  color: 0x3d2a5c,
+  roughness: 0.8,
+  metalness: 0.1,
+});
+const islandBase = new THREE.Mesh(baseGeo, baseMat);
+islandBase.position.y = -0.3;
+islandBase.castShadow = true;
+islandGroup.add(islandBase);
+
+// Ground top (flat circle)
+const groundGeo = new THREE.CylinderGeometry(1.8, 1.8, 0.15, 32);
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x2d5a27, roughness: 0.9 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.position.y = 0.3;
+islandGroup.add(ground);
+
+// Trees (cones on cylinders)
+function addTree(x, z, scale = 1) {
+  const g = new THREE.Group();
+  const trunkGeo = new THREE.CylinderGeometry(0.04, 0.06, 0.3 * scale, 8);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3d1e });
+  const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+  trunk.position.y = 0.15 * scale;
+  g.add(trunk);
+
+  const leavesGeo = new THREE.ConeGeometry(0.25 * scale, 0.5 * scale, 8);
+  const leavesMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color().setHSL(0.35, 0.6, 0.25 + Math.random() * 0.1),
+  });
+  const leaves = new THREE.Mesh(leavesGeo, leavesMat);
+  leaves.position.y = 0.55 * scale;
+  g.add(leaves);
+
+  g.position.set(x, 0.38, z);
+  islandGroup.add(g);
+}
+
+addTree(0.5, 0.3, 1.2);
+addTree(-0.6, 0.2, 1.0);
+addTree(0.2, -0.7, 0.9);
+addTree(-0.3, -0.4, 1.1);
+addTree(0.9, -0.3, 0.8);
+addTree(-0.9, 0.5, 1.3);
+addTree(0.0, 0.8, 0.7);
+
+// Rocks
+function addRock(x, z) {
+  const geo = new THREE.DodecahedronGeometry(0.12 + Math.random() * 0.08, 0);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x6b6070, roughness: 1 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, 0.38, z);
+  mesh.rotation.set(Math.random(), Math.random(), Math.random());
+  islandGroup.add(mesh);
+}
+addRock(1.2, 0.1);
+addRock(-1.3, -0.4);
+addRock(0.8, -1.0);
+
+// Floating crystals above the island
+function addCrystal(x, y, z) {
+  const geo = new THREE.OctahedronGeometry(0.12, 0);
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xa259ff, emissive: 0x5500cc, emissiveIntensity: 0.6,
+    roughness: 0.1, metalness: 0.8,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  islandGroup.add(mesh);
+  return mesh;
+}
+const crystal1 = addCrystal(0.5, 1.5, 0.2);
+const crystal2 = addCrystal(-0.7, 1.8, -0.3);
+const crystal3 = addCrystal(1.2, 1.2, 0.8);
+
+// Floating mini islands (smaller ones orbiting)
+function addMiniIsland(x, y, z) {
+  const g = new THREE.Group();
+  const geo = new THREE.CylinderGeometry(0.4, 0.2, 0.3, 16);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x3d2a5c, roughness: 0.8 });
+  const mesh = new THREE.Mesh(geo, mat);
+  g.add(mesh);
+  const gGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.06, 16);
+  const gMat = new THREE.MeshStandardMaterial({ color: 0x2d5a27 });
+  const gMesh = new THREE.Mesh(gGeo, gMat);
+  gMesh.position.y = 0.18;
+  g.add(gMesh);
+  g.position.set(x, y, z);
+  scene.add(g);
+  return g;
+}
+const mini1 = addMiniIsland(3.5, 0.5, -1);
+const mini2 = addMiniIsland(-3, -0.5, 0.5);
+
+// Clouds (fluffy spheres)
+function addCloud(x, y, z) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xfff0ff, roughness: 1, transparent: true, opacity: 0.7
+  });
+  [0,0.3,-0.3,0.5,-0.5].forEach((ox, i) => {
+    const geo = new THREE.SphereGeometry(0.2 + Math.random()*0.15, 8, 8);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(ox, Math.sin(i)*0.1, i*0.1);
+    g.add(m);
+  });
+  g.position.set(x, y, z);
+  scene.add(g);
+  return g;
+}
+const cloud1 = addCloud(-2, 1.5, -1);
+const cloud2 = addCloud(2.5, 0.8, 0.5);
+const cloud3 = addCloud(0, 2.2, -2);
+
+// Stars (points)
+const starGeo = new THREE.BufferGeometry();
+const starCount = 600;
+const positions = new Float32Array(starCount * 3);
+for (let i = 0; i < starCount * 3; i++) {
+  positions[i] = (Math.random() - 0.5) * 30;
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.04 });
+const stars = new THREE.Points(starGeo, starMat);
+scene.add(stars);
+
+// ── SCROLL STATE ──
+let scrollProgress = 0; // 0 to 1
+
+window.addEventListener('scroll', () => {
+  const maxScroll = document.body.scrollHeight - window.innerHeight;
+  scrollProgress = window.scrollY / maxScroll;
+});
+
+// ── RENDER LOOP ──
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+
+  // Floating bob
+  islandGroup.position.y = Math.sin(t * 0.6) * 0.12;
+
+  // Scroll-driven rotation (this is the magic!)
+  islandGroup.rotation.y = scrollProgress * Math.PI * 2;
+
+  // Tilt slightly on scroll
+  islandGroup.rotation.x = scrollProgress * 0.3;
+
+  // Crystals bob + rotate
+  crystal1.position.y = 1.5 + Math.sin(t * 1.2) * 0.08;
+  crystal2.position.y = 1.8 + Math.sin(t * 0.9 + 1) * 0.1;
+  crystal3.position.y = 1.2 + Math.sin(t * 1.5 + 2) * 0.07;
+  crystal1.rotation.y = t * 0.8;
+  crystal2.rotation.y = t * 1.1;
+  crystal3.rotation.y = t * 0.6;
+
+  // Mini islands orbit
+  mini1.position.x = Math.cos(t * 0.3) * 3.5;
+  mini1.position.z = Math.sin(t * 0.3) * 1.5;
+  mini2.position.x = Math.cos(t * 0.25 + Math.PI) * 3;
+  mini2.position.z = Math.sin(t * 0.25 + Math.PI) * 1.5;
+
+  // Clouds drift
+  cloud1.position.x = -2 + Math.sin(t * 0.15) * 0.5;
+  cloud2.position.x = 2.5 + Math.cos(t * 0.12) * 0.4;
+  cloud3.position.x = Math.sin(t * 0.1 + 1) * 0.6;
+
+  // Stars slowly rotate
+  stars.rotation.y = t * 0.02;
+
+  // Camera moves slightly on scroll
+  camera.position.x = scrollProgress * -1.5;
+  camera.position.y = 1 + scrollProgress * 0.5;
+  camera.lookAt(islandGroup.position);
+
+  // Pulsing lights
+  rimLight.intensity = 1.5 + Math.sin(t * 1.5) * 0.5;
+  purpleLight.intensity = 1 + Math.cos(t * 1.2) * 0.4;
+
+  renderer.render(scene, camera);
+}
+animate();
+
+// ── RESIZE ──
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ═══════════════════════════════════════════════
+//  GSAP SCROLL ANIMATIONS
+// ═══════════════════════════════════════════════
+gsap.registerPlugin(ScrollTrigger);
+
+// Hero text animates in on load
+gsap.to('#eyebrow', { opacity: 1, y: 0, duration: 0.8, delay: 0.3 });
+gsap.to('#hero-title', { opacity: 1, y: 0, duration: 0.9, delay: 0.5 });
+gsap.to('#hero-sub', { opacity: 1, y: 0, duration: 0.8, delay: 0.7 });
+gsap.to('#hero-btn', { opacity: 1, y: 0, duration: 0.8, delay: 0.9 });
+
+// Section 1 — panel slides in
+gsap.to('#panel-1', {
+  opacity: 1, x: 0, duration: 0.9,
+  scrollTrigger: { trigger: '#section-1', start: 'top 70%' }
+});
+
+// Cards pop in one by one
+['#card-1','#card-2','#card-3','#card-4'].forEach((id, i) => {
+  gsap.to(id, {
+    opacity: 1, y: 0, duration: 0.6, delay: i * 0.12,
+    scrollTrigger: { trigger: '#section-1', start: 'top 60%' }
+  });
+});
+
+// Section 2 — panel from right
+gsap.to('#panel-2', {
+  opacity: 1, x: 0, duration: 0.9,
+  scrollTrigger: { trigger: '#section-2', start: 'top 70%' }
+});
+
+// Section 3
+gsap.to('#panel-3', {
+  opacity: 1, x: 0, duration: 0.9,
+  scrollTrigger: { trigger: '#section-3', start: 'top 70%' }
+});
+
+// CTA section
+gsap.from('#cta-title', {
+  opacity: 0, y: 40, duration: 1,
+  scrollTrigger: { trigger: '#section-4', start: 'top 70%' }
+});
+gsap.from('#cta-sub', {
+  opacity: 0, y: 30, duration: 0.8, delay: 0.2,
+  scrollTrigger: { trigger: '#section-4', start: 'top 70%' }
+});
+gsap.from('#cta-btn', {
+  opacity: 0, y: 20, duration: 0.7, delay: 0.4,
+  scrollTrigger: { trigger: '#section-4', start: 'top 70%' }
+});
+
+// ── Progress dots ──
+const dots = document.querySelectorAll('.progress-dot');
+const sections = ['#hero','#section-1','#section-2','#section-3','#section-4'];
+
+sections.forEach((sel, i) => {
+  ScrollTrigger.create({
+    trigger: sel,
+    start: 'top center',
+    end: 'bottom center',
+    onEnter: () => setDot(i),
+    onEnterBack: () => setDot(i),
+  });
+});
+
+function setDot(i) {
+  dots.forEach(d => d.classList.remove('active'));
+  dots[i].classList.add('active');
+}
+
+dots.forEach((dot, i) => {
+  dot.addEventListener('click', () => {
+    document.querySelector(sections[i]).scrollIntoView({ behavior: 'smooth' });
+  });
+});
+</script>
+</body>
+</html>
